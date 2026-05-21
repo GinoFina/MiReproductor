@@ -1,0 +1,561 @@
+========================================================================
+             DOCUMENTACIÓN OFICIAL - MI REPRODUCTOR DE MÚSICA
+========================================================================
+Este documento detalla la estructura, utilidad y lógica de cada archivo
+y función dentro del proyecto del reproductor musical construido con 
+React Native y Expo.
+
+------------------------------------------------------------------------
+ÍNDICE DE CONTENIDOS
+------------------------------------------------------------------------
+1. Raíz del Proyecto (Punto de Entrada y Configuración)
+2. Arquitectura de Navegación (AppNavigator)
+3. Pantallas (Screens)
+4. Hooks Personalizados (Lógica)
+5. Base de Datos Local (localDB)
+6. Componentes Reutilizables (UI)
+7. Servicios Nativos (trackPlayerService)
+
+========================================================================
+1. RAÍZ DEL PROYECTO
+========================================================================
+
+◆ App.js
+  - Utilidad: Componente raíz que inicializa la aplicación. Maneja el estado 
+    de carga inicial de la base de datos y la comprobación de si el usuario
+    ya ha configurado las carpetas antes de mostrar la pantalla adecuada.
+  - Funciones / Lógica principal:
+    * App(): Función componente que verifica mediante localDB si ya existen
+      las rutas `musicUri` y `coversUri` configuradas. Si es así, activa
+      `hasInitialSetup(true)` para saltearse la pantalla de bienvenida.
+      Envuelve la app con `SafeAreaProvider` y `StatusBar`.
+
+◆ index.js
+  - Utilidad: Punto de registro oficial para React Native. Registra el 
+    componente `App` y el servicio de reproducción de fondo (playbackService).
+
+========================================================================
+2. ARQUITECTURA DE NAVEGACIÓN
+========================================================================
+
+◆ src/navigation/AppNavigator.js
+  - Utilidad: Define la navegación del sistema. Contiene un Stack Navigator 
+    principal y un Bottom Tab Navigator (Canciones, Artistas, Álbumes, Listas).
+    Además, renderiza dinámicamente el Mini-Reproductor flotante (Spotify-style)
+    justo encima de la barra de pestañas, resolviendo problemas de área segura.
+  - Funciones / Lógica principal:
+    * MainTabs(): Componente secundario que renderiza el menú inferior 
+      (Tab.Navigator). Calcula dinámicamente la altura del área segura inferior
+      de Android mediante `useSafeAreaInsets` para evitar que la barra 
+      del sistema choque con las pestañas de la app.
+    * AppNavigator(): Componente exportado por defecto que controla las
+      transiciones principales como la pantalla inicial, el menú de 
+      configuración y el modal del reproductor que sube desde abajo.
+
+========================================================================
+3. PANTALLAS (SCREENS)
+========================================================================
+
+◆ src/screens/InitialSetupScreen.js
+  - Utilidad: Pantalla que se muestra únicamente la primera vez que se abre
+    la aplicación. Permite al usuario seleccionar la carpeta raíz de Música 
+    y la carpeta raíz de Portadas utilizando Storage Access Framework (SAF).
+  - Funciones / Lógica principal:
+    * selectDirectory(type): Solicita permisos persistentes de lectura 
+      para directorios en Android y almacena las URIs de las carpetas
+      seleccionadas en `localDB`.
+    * handleContinue(): Valida que ambas carpetas hayan sido provistas 
+      correctamente antes de navegar al menú principal de pestañas.
+
+◆ src/screens/SongsScreen.js
+  - Utilidad: Pantalla principal de la pestaña "Canciones". Presenta una 
+    barra de búsqueda redonda, un botón para ordenar la lista en base a 
+    diferentes criterios, un botón de configuración y el listado de canciones.
+  - Funciones / Lógica principal:
+    * loadSongs(): Carga las canciones de la base de datos MMKV y ejecuta un 
+      escaneo automático si la biblioteca está vacía.
+    * filteredAndSortedSongs: Constante calculada (useMemo) que filtra las
+      canciones en base a la barra de búsqueda y las ordena según el tipo
+      elegido ('nameAsc' - Nombre, 'artistAsc' - Artista y Álbum, 'dateAdded' - Recientes).
+
+◆ src/screens/PlayerScreen.js
+  - Utilidad: Reproductor de pantalla completa. Muestra la portada del álbum 
+    en grande, título, artista, una barra de progreso interactiva (Slider) y
+    controles completos de música (Repetir, Anterior, Play/Pause, Siguiente, 
+    Agregar a Playlist).
+  - Funciones / Lógica principal:
+    * handleSeek(value): Cambia el segundo exacto de la canción al arrastrar
+      el Slider.
+    * formatTime(seconds): Formatea los segundos a formato amigable `MIN:SEG`.
+
+◆ src/screens/SettingsScreen.js
+  - Utilidad: Menú de configuración accesible desde el engranaje superior. 
+    Permite gatillar un escaneo manual de música o restablecer la configuración 
+    de carpetas para seleccionar nuevas rutas.
+  - Funciones / Lógica principal:
+    * handleScan(): Dispara manualmente la función de escaneo del hook `useAudioScanner`.
+    * handleChangeFolders(): Borra las rutas de MMKV y redirige al usuario a la 
+      pantalla de `InitialSetup` para reconfigurar todo limpiamente.
+
+◆ src/screens/ArtistsScreen.js, AlbumsScreen.js, PlaylistsScreen.js
+  - Utilidad: Pantallas preparadas para agrupar tu música por artistas,
+    álbumes o listas de reproducción respectivamente en futuras actualizaciones.
+
+========================================================================
+4. HOOKS PERSONALIZADOS (LÓGICA)
+========================================================================
+
+◆ src/hooks/useAudioScanner.js
+  - Utilidad: Escáner automático de archivos de audio locales. Lee de forma 
+    recursiva carpetas de artistas y álbumes. También busca portadas
+    con la estructura estricta: `Portadas/Artista/Album/imagen.(jpg|png)`.
+  - Funciones / Lógica principal:
+    * extractNameFromUri(uri): Decodifica la URI de SAF para extraer el 
+      nombre amigable y legible del artista, álbum o archivo.
+    * scanLibrary(): Lee los directorios de música secuencialmente. Por cada
+      álbum encontrado, realiza una búsqueda interna en la carpeta de portadas
+      para encontrar un archivo coincidente. Agrupa todo en un arreglo
+      de canciones y lo guarda en MMKV.
+
+◆ src/hooks/useMusicPlayer.js
+  - Utilidad: Puente entre React y la librería nativa `react-native-track-player`. 
+    Provee métodos de reproducción y estados de la canción activa.
+  - Funciones / Lógica principal:
+    * playSong(song, playlist): Resetea el reproductor nativo, mapea la lista 
+      de canciones a objetos compatibles con TrackPlayer y dispara la reproducción.
+    * togglePlayback(), skipToNext(), skipToPrevious(): Funciones de control básico.
+
+========================================================================
+5. BASE DE DATOS LOCAL
+========================================================================
+
+◆ src/database/localDB.js
+  - Utilidad: Maneja la base de datos interna mediante `react-native-mmkv`
+    (el almacenamiento llave-valor más rápido para React Native).
+  - Métodos principales:
+    * saveMusicRootUri(uri) / getMusicRootUri(): Escribe y lee la URI de la música.
+    * saveCoversRootUri(uri) / getCoversRootUri(): Escribe y lee la URI de las portadas.
+    * saveSongsLibrary(array) / getSongsLibrary(): Almacena y devuelve la colección
+      entera de canciones escaneadas en formato JSON serializado.
+
+========================================================================
+6. COMPONENTES REUTILIZABLES (UI)
+========================================================================
+
+◆ src/components/PlayerBottomBar.js
+  - Utilidad: Mini-reproductor flotante (tipo Spotify). Flota sobre las 
+    pestañas, posee esquinas redondeadas, fondo semitransparente, y muestra
+    título, artista, portada y controles básicos (Play y Siguiente).
+
+◆ src/components/SongItem.js
+  - Utilidad: Fila individual de una canción dentro de la lista de reproducción. 
+    Muestra la foto de portada del álbum (si existe), título y artista con
+    un efecto sutil al presionarla.
+
+◆ src/components/AlbumCard.js
+  - Utilidad: Tarjeta visual reutilizable para listar álbumes en el futuro.
+
+========================================================================
+7. SERVICIOS NATIVOS
+========================================================================
+
+◆ src/services/trackPlayerService.js
+  - Utilidad: Inicializador nativo de audio de fondo para Android. Configura
+    los controles de notificaciones, respuestas del sistema cuando la app 
+    se cierra y los gestos remotos de reproducción.
+  - Funciones / Lógica principal:
+    * setupPlayer(): Configura el reproductor y las opciones de soporte de audio.
+    * playbackService(): Escucha las interacciones desde el centro de notificaciones
+      de Android (Play, Pausa, Siguiente, Anterior, Búsqueda de tiempo).
+========================================================================
+
+========================================================================
+ APÉNDICE A: DETALLES DE INGENIERÍA Y ARQUITECTURA AVANZADA (ADICIONAL)
+========================================================================
+Este anexo provee explicaciones técnicas de bajo nivel sobre las decisiones de 
+arquitectura, limitaciones de hardware en Android y un desglose minucioso línea 
+por línea de cada módulo para capacitar a cualquier desarrollador o IA.
+
+------------------------------------------------------------------------
+A.1. POR QUÉ LA APLICACIÓN NO USA LA NUEVA ARQUITECTURA (CON TURBOMODULES)
+------------------------------------------------------------------------
+La aplicación corre bajo el puente clásico (Bridge) serializado de React Native 
+en lugar del nuevo motor nativo de Fabric y TurboModules debido a incompatibilidades 
+de infraestructura multimedia:
+
+  * Ciclo de Vida y Hilo de Audio de Android: La reproducción de música en segundo 
+    plano requiere el control estricto de controladores C++ del decodificador y 
+    un Foreground Service del sistema de Android. En la Nueva Arquitectura, el 
+    hilo de interacción de JavaScript y el hilo de render nativo de React operan 
+    de forma asíncrona concurrente. Esto genera bloqueos fatales o fugas de memoria 
+    en el motor nativo de `react-native-track-player` (v4.1.2) si se inician eventos 
+    de audio mientras el componente de React se desmonta o re-renderiza rápido.
+  * Preservación del Estado en Recargas: El bridge clásico permite suspender el 
+    hilo de render de UI sin afectar la ejecución en segundo plano nativa.
+  * Inyecciones JSI (MMKV): MMKV esquiva el bridge clásico escribiendo directo a 
+    la memoria física utilizando JSI (JavaScript Interface), lo que provee la 
+    máxima velocidad posible de base de datos sin necesidad de usar los nuevos 
+    TurboModules.
+
+------------------------------------------------------------------------
+A.2. CONTROL DE ACCESO AL ALMACENAMIENTO (ANDROID SCOPED STORAGE & SAF)
+------------------------------------------------------------------------
+A partir de Android 10 (API 29) y Android 11 (API 30), Google implementó 
+"Scoped Storage" (Almacenamiento Aislado). Esto prohíbe que las aplicaciones 
+accedan libremente a directorios usando rutas absolutas en crudo, por ejemplo:
+`/storage/emulated/0/Music/...`
+
+  * Solución via Storage Access Framework (SAF): La aplicación utiliza el SAF 
+    nativo para requerir que el usuario seleccione una carpeta de forma manual 
+    y explícita. Al hacerlo, el sistema operativo le otorga a la app una URI SAF 
+    permanente y persistente con el prefijo `content://...`.
+  * La dependencia 'expo-file-system/legacy': Se realiza la importación:
+    `import { StorageAccessFramework } from 'expo-file-system/legacy';`
+    La API general de `expo-file-system` no está optimizada para recorrer de 
+    manera recursiva y persistente directorios completos otorgados vía SAF. La 
+    subcarpeta `/legacy` de Expo preserva de manera estable los métodos nativos 
+    para listar directorios (`readDirectoryAsync`) y realizar el escaneo recursivo 
+    en Android sin crasheos del recolector de basura.
+
+------------------------------------------------------------------------
+A.3. ESTRUCTURAS DE DATOS Y METADATOS DE PERSISTENCIA (localDB.js)
+------------------------------------------------------------------------
+Para evitar la sobrecarga de consultas SQL pesadas de SQLite, la aplicación 
+simula una base de datos relacional y de logs de conteo serializando datos en 
+cadenas JSON dentro de MMKV:
+
+◆ 1. Objeto Canción (Song Object):
+  * Guardado en el array serializado con la llave `songsLibrary`.
+  ```json
+  {
+    "id": "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FArtista%2FAlbum%2FCancion.mp3",
+    "title": "Cancion",
+    "artist": "Artista",
+    "album": "Album",
+    "url": "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FArtista%2FAlbum%2FCancion.mp3",
+    "coverUrl": "content://.../Portadas/Artista/Album/imagen.jpg",
+    "dateAdded": 1715983720231
+  }
+  ```
+
+◆ 2. Objeto Lista de Reproducción (Playlist Object):
+  * Mantenido en el array serializado con la llave `playlists`.
+  ```json
+  {
+    "id": "pl_1715983812502",
+    "name": "Clásicos",
+    "songIds": [
+      "content://.../Cancion1.mp3",
+      "content://.../Cancion2.mp3"
+    ],
+    "createdAt": 1715983812502
+  }
+  ```
+
+◆ 3. Tabla Hash de Conteo de Escuchas (Play Counts):
+  * Guardado en formato JSON llave-valor con la llave `playCounts`.
+  ```json
+  {
+    "content://.../Cancion1.mp3": 14,
+    "content://.../Cancion2.mp3": 5
+  }
+  ```
+
+------------------------------------------------------------------------
+A.4. ANÁLISIS EXHAUSTIVO LÍNEA POR LÍNEA DE MÓDULOS Y FUNCIONES
+------------------------------------------------------------------------
+
+◆ 1. src/database/localDB.js (Persistencia síncrona JSI)
+  - Métodos y Lógica Interna:
+    * `storage`: Instancia directa de `new MMKV()`.
+    * `saveMusicRootUri(uri)` y `getMusicRootUri()`: Guardan y devuelven la URI SAF 
+      de música otorgada por el usuario en el primer inicio.
+    * `saveCoversRootUri(uri)` y `getCoversRootUri()`: Guardan y devuelven la URI SAF 
+      de portadas.
+    * `saveSongsLibrary(songsArray)` y `getSongsLibrary()`: Serializan / deserializan 
+      el array general de canciones escaneadas en el celular.
+    * `savePlaylists(playlistsArray)` y `getPlaylists()`: Leen y guardan las playlists.
+    * `createPlaylist(name)`: Crea un objeto playlist con ID `pl_[timestamp]`, 
+      nombre personalizado, un array `songIds` vacío, marca de tiempo actual, lo inyecta 
+      en la lista general y la persiste. Retorna el objeto creado.
+    * `renamePlaylist(playlistId, newName)`: Realiza una búsqueda por ID en la lista 
+      de playlists de MMKV, cambia el atributo `name` y guarda el resultado.
+    * `deletePlaylist(playlistId)`: Ejecuta un filtrado excluyendo la playlist con el 
+      ID provisto y reescribe la colección en persistencia.
+    * `addSongToPlaylist(playlistId, songId)`: Localiza la playlist y añade el ID de 
+      la canción en el array `songIds` (utilizando validación `includes` para impedir 
+      duplicados accidentales en la lista de reproducción).
+    * `removeSongFromPlaylist(playlistId, songId)`: Remueve de manera segura la canción 
+      de la lista especificada aplicando un filtrado en memoria sobre `songIds`.
+    * `getPlayCounts()`: Retorna el mapa hash de reproducciones.
+    * `incrementPlayCount(songId)`: Incrementa en 1 el contador del ID de canción 
+      indicado en la tabla de reproducciones y lo guarda en MMKV.
+    * `getPlayCount(songId)`: Retorna el número de escuchas de una canción (0 por defecto).
+    * `clearAll()`: Método utilitario de desarrollo para restablecer la base de datos.
+
+◆ 2. src/hooks/useAudioScanner.js (Procesador recursivo SAF)
+  - Métodos y Lógica Interna:
+    * `extractNameFromUri(uri)`: Utiliza `decodeURIComponent` para decodificar caracteres 
+      especiales de URIs SAF y mediante splits de `/` y `:` obtiene el nombre legible de 
+      carpetas y archivos (eliminando extensiones).
+    * `scanLibrary()`:
+      - Activa el estado `isScanning(true)`.
+      - Mapeo de Portadas: Lee la carpeta de portadas (`coversRootUri`). Recorre los 
+        directorios `Artista` y `Álbum`. Busca imágenes de extensión `.jpg`, `.jpeg` o 
+        `.png` dentro de las subcarpetas de álbumes. Si encuentra una, mapea 
+        `coversMap[ArtistaName][AlbumName] = imagenUri`. Si una carpeta contiene archivos 
+        pero no tienen extensiones visibles, adopta el primer archivo como portada del álbum.
+      - Escaneo de Música: Lee secuencialmente la carpeta `musicRootUri` del celular. 
+        Ignora archivos sueltos y recorre carpetas de artistas y álbumes. Por cada 
+        archivo de audio compatible (`.mp3`, `.m4a`, `.flac`), inyecta los metadatos y 
+        realiza el cruce con el mapa de portadas (`coverUrl: coversMap[Artista][Album]`).
+      - Guarda el array completo de canciones en MMKV llamando a `localDB.saveSongsLibrary`.
+
+◆ 3. src/hooks/useMusicPlayer.js (Orquestador de TrackPlayer nativo)
+  - Métodos y Lógica Interna:
+    * `isChangingTrack` (useRef): Estado de candado lógico (debounce) de 400ms. Evita que 
+      toques rápidos de pantalla congelen el decodificador nativo por llamadas concurrentes.
+    * `lastCountedTrackId` (useRef): Guarda el ID de la última canción reproducida. Evita 
+      que re-renderizados accidentales del árbol de React computen múltiples reproducciones 
+      para un mismo track.
+    * `useEffect` (activeTrack?.id): Incrementa de manera automatizada el conteo de 
+      reproducciones llamando a `localDB.incrementPlayCount` al detectar un cambio real 
+      en la canción activa en el reproductor.
+    * `playSong(song, playlist)`: Compara la cola nativa con la lista pasada. Si es igual, 
+      salta de manera directa al índice seleccionado (`TrackPlayer.skip`). Si es una lista 
+      nueva, resetea el reproductor (`TrackPlayer.reset`), mapea las canciones inyectando 
+      metadatos (título, artista, álbum y portada) y carga la cola para proceder a la 
+      reproducción nativa con `TrackPlayer.play()`.
+
+◆ 4. src/screens/PlayerScreen.js (Reproductor en pantalla completa)
+  - Estados y Control de Flujo:
+    * `isSeeking` (useState): Evita actualizaciones en tiempo real del slider mientras 
+      el usuario arrastra el dedo en el reproductor.
+    * `sliderValue` (useState): Progreso temporal controlado localmente mientras arrastra.
+    * `playMode` (useState): Almacena y cicla entre modos: `off` (lineal), `loop1` 
+      (repite el track activo mediante `RepeatMode.Track` en TrackPlayer) y `shuffle`.
+    * `showPlaylistModal` (useState): Apertura del Modal bottom-sheet.
+    * `playlists` (useState): Mapeo de listas leídas de localDB.
+    * `showNewInput` y `newName`: Controlan la entrada de texto para crear una playlist.
+    * `handleSliderChange` y `handleSlidingComplete`: Sincronizan el progreso del 
+      slider local e invocan `TrackPlayer.seekTo` al soltar el arrastre.
+    * `addToPlaylist` y `createAndAdd`: Agregan el track sonando a una lista y guardan en MMKV.
+
+◆ 5. src/screens/PlaylistsScreen.js (Gestión de listas del usuario)
+  - Estados y Lógica:
+    * `showCreateModal` / `newName`: Creación de una nueva playlist.
+    * `menuPlaylist` / `showMenu`: Controlan el modal de opciones contextuales (⋮).
+    * `showRenameModal` / `renameName`: Permiten renombrar listas.
+    * `confirmRename()` / `handleDelete()`: Disparan las operaciones CRUD llamando a localDB.
+
+◆ 6. src/screens/PlaylistDetailScreen.js (Visualización de lista de reproducción)
+  - Estados y Lógica:
+    * `loadPlaylist()`: Memoizada con `useCallback`. Filtra y mapea de manera cruzada los 
+      IDs de canciones asociadas a la playlist con la biblioteca física en localDB.
+    * `handleRemoveSong()`: Quita la canción seleccionada de la playlist actual.
+
+◆ 7. src/screens/SettingsScreen.js (Cards de Analíticas y Configuración)
+  - Lógica Interna:
+    * `stats` (useMemo): Computa de manera óptima las métricas generales cada vez que se 
+      enfoca la vista para evitar retrasos de hilos de interfaz:
+      - Total de canciones: Largo del array cargado de MMKV.
+      - Álbumes / Artistas: Contados mediante estructuras de tipo `Set`.
+      - Duración agregada: Suma la duración de todas las canciones en segundos y la 
+        formatea en texto legible en formato `[H]h [M]m`.
+      - Top 3 canciones más escuchadas: Ordena los registros del mapa hash de reproducciones 
+        de mayor a menor y extrae las tres canciones con más reproducciones en la historia.
+
+◆ 8. src/screens/SongsScreen.js (Biblioteca general y ordenación)
+  - Lógica Interna:
+    * `filteredAndSortedSongs` (useMemo): Filtra canciones según el buscador y aplica 
+      el ordenamiento seleccionado: 'dateAdded' (Recientes), 'nameAsc' (Nombre), 
+      'artistAsc' (Artista y álbum) o 'playCount' (Más escuchadas - lee el mapa hash de 
+      playCounts en localDB).
+
+◆ 9. src/components/PlayerBottomBar.js (Mini-reproductor Spotify-style)
+  - Lógica Interna:
+    * Posicionado de forma flotante con un estilo absoluto (`position: 'absolute'`) 
+      calculando dinámicamente la altura de la pestaña (`TAB_BAR_HEIGHT`). Muestra 
+      título, artista y portada (o un placeholder dinámico con la inicial del título).
+
+◆ 10. src/services/trackPlayerService.js (Inicialización de audio nativo)
+  - Lógica Interna:
+    * `setupPlayer()`: Inicialización asíncrona segura mediante patrón Singleton 
+      (`setupPromise`). Configura controles multimedia nativos del panel de notificaciones 
+      Android (Play, Pause, SkipToNext, SkipToPrevious, SeekTo) mediante `updateOptions`.
+    * `playbackService()`: Mapea eventos del sistema operativo (botones de auriculares 
+      bluetooth, controles remotos) de forma instantánea al reproductor `TrackPlayer`.
+========================================================================
+
+========================================================================
+ APÉNDICE B: MANUAL DE DESARROLLO DE BAJO NIVEL E INTEGRACIONES AVANZADAS
+========================================================================
+Este apartado técnico está especialmente diseñado para proveer explicaciones de 
+infraestructura móvil al detalle de bytes y procesos del sistema operativo.
+
+------------------------------------------------------------------------
+B.1. GUÍA DE RESOLUCIÓN DE PROBLEMAS Y COMPORTAMIENTO DE HARDWARE MULTIMEDIA
+------------------------------------------------------------------------
+El motor multimedia en sistemas Android modernos se enfrenta a la gestión de 
+energía y la duración de la batería del dispositivo.
+
+  * Android Doze Mode e Idle States: Cuando el teléfono móvil se bloquea y permanece 
+    sin movimiento, el sistema operativo ingresa progresivamente en "Doze Mode" 
+    para conservar la batería. Esto suspende los hilos de temporizador clásicos 
+    de JavaScript (`setInterval` o `requestAnimationFrame`), lo que provocaría que 
+    la UI o el reproductor se congelen al finalizar una canción.
+  * Por Qué se usa Foreground Service Nativo: `react-native-track-player` resuelve 
+    esto instanciando un servicio en primer plano oficial de Android (`PlayerService`). 
+    Este servicio expone un canal de notificación visible obligatorio. Esto le 
+    informa al programador de tareas de Android que la aplicación sigue activa en 
+    el hilo de reproducción nativa y no debe ser destruida por el recolector de 
+    procesos del kernel de Linux.
+  * Lógica de 'stopWithApp: true': En `trackPlayerService.js`, la bandera 
+    `stopWithApp: true` se utiliza para indicarle al servicio del sistema que, si 
+    el usuario desliza la aplicación fuera de la lista de aplicaciones activas de 
+    recientes (forzando el cierre del contenedor principal), el hilo del servicio 
+    nativo multimedia también debe apagarse de inmediato para evitar consumos de 
+    energía ocultos en segundo plano.
+  * Audio Focus Handling (Llamadas entrantes y alarmas): El reproductor nativo 
+    solicita automáticamente "Audio Focus" al sistema de Android. Si entra una 
+    llamada de teléfono, el hardware móvil notifica a TrackPlayer que reduzca el 
+    volumen (Duck) o se pause de forma total (Loss Transient). Al colgar la llamada, 
+    Android retorna el foco y TrackPlayer resume de manera transparente.
+
+------------------------------------------------------------------------
+B.2. ANÁLISIS MATEMÁTICO Y DE CONTROL DE ESTADOS DEL SLIDER INTERACTIVO
+------------------------------------------------------------------------
+La sincronización entre la reproducción nativa asíncrona de audio y el slider 
+de progreso interactivo en la pantalla del celular requiere resolver dos 
+problemas físicos de latencia:
+
+  * Problema de "Temblores" en la UI (Drift & Seeking Jitter): El reproductor 
+    nativo actualiza la posición del audio cada ~250ms a través del hook `useProgress`. 
+    Si esta variable se inyecta directamente al valor del slider en la UI de React, 
+    y el usuario intenta arrastrar el dedo para avanzar la canción, se produce un 
+    "bucle de competencia": la UI empuja el slider hacia la posición del dedo 
+    mientras la reproducción nativa lo tira hacia la posición de la canción. Esto 
+    provoca que el slider "tiemble" o dé saltos incómodos.
+  * Solución mediante Máquina de Estados Lógica:
+    1. Fase Estática (isPlaying / isSeeking: false):
+       El slider consume el valor de `position` obtenido por `useProgress` de 
+       manera directa.
+       `sliderValue = position`
+    2. Fase de Arrastre (onSlidingStart -> isSeeking: true):
+       Se bloquea temporalmente el flujo reactivo de `useProgress`. El componente 
+       desconecta el render del slider de la posición real del reproductor.
+    3. Fase de Control Local (onValueChange):
+       El slider actualiza su valor (`setSliderValue`) de manera síncrona a 60fps 
+       guiado únicamente por la posición del dedo del usuario.
+    4. Fase de Liberación (onSlidingComplete -> isSeeking: false):
+       Se toma el segundo final seleccionado por el dedo del usuario (`value`) y 
+       se ejecuta de manera asíncrona:
+       `await TrackPlayer.seekTo(value);`
+       Una vez que el reproductor nativo confirma que saltó a esa sección, se 
+       vuelve a habilitar la sincronización nativa de `position`.
+  * Normalización Matemática del Rango del Slider:
+    El slider requiere un límite mínimo de 0 y un límite máximo definido. Se 
+    implementa la normalización:
+    `maximumValue={duration > 0 ? duration : 1}`
+    Esto evita errores de división por cero y advertencias de rango en el SDK de 
+    Android cuando la duración de la canción se lee como nula o no se ha cargado 
+    completamente del archivo de metadatos (`NaN` / `0`).
+
+------------------------------------------------------------------------
+B.3. ANÁLISIS ALGORÍTMICO DEL ESCANEO RECURSIVO DE SAF
+------------------------------------------------------------------------
+Cuando la aplicación realiza un escaneo llamando a `scanLibrary()`, ejecuta una 
+secuencia de operaciones complejas sobre el sistema de archivos del móvil:
+
+  * Decodificación de URIs SAF:
+    Android codifica las URIs de SAF bajo la RFC 3986. Por ejemplo, una ruta en la 
+    tarjeta de memoria se lee como:
+    `content://com.android.externalstorage.documents/tree/primary%3AMusic`
+    Donde:
+    - `%3A` representa `:` (delimitador del sistema).
+    - `%2F` representa `/` (delimitador de carpetas).
+    La función `extractNameFromUri` decodifica recursivamente estas cadenas usando 
+    `decodeURIComponent(uri)` para normalizar el texto a strings planos y poder 
+    extraer los nombres limpios del artista, del álbum y los títulos físicos de 
+    los archivos multimedia.
+  * Proceso de Mapeo de Portadas (Cruce Relacional):
+    Para acelerar el listado, la aplicación monta en memoria una estructura de 
+    datos asociativa bidimensional utilizando objetos literales de JavaScript:
+    `coversMap = { [Artista]: { [Album]: coverImageUri } }`
+    - Paso 1: Lista recursivamente la carpeta de portadas (`coversRootUri`). 
+      Crea claves para los nombres de artista detectados.
+    - Paso 2: Entra en cada subcarpeta y genera claves para los nombres de álbum 
+      detectados.
+    - Paso 3: Lee los archivos y busca imágenes. Almacena la URI de la imagen 
+      en `coversMap[Artista][Album]`.
+    - Paso 4: Al escanear los archivos de audio físicos en la carpeta de música, 
+      el escáner busca de forma síncrona en el mapa:
+      `const finalCoverUri = coversMap[artistName]?.[albumName] || null;`
+      Esto permite asociar portadas en tiempo récord (`O(1)` de búsqueda en el hash 
+      map) sin realizar lecturas físicas de archivos de imagen duplicadas por cada 
+      canción, ahorrando batería y CPU.
+
+------------------------------------------------------------------------
+B.4. MÁQUINA DE ESTADOS DE REPRODUCCIÓN (PLAYBACK STATE MACHINE)
+------------------------------------------------------------------------
+El flujo del reproductor opera bajo una máquina de estados finitos gestionada 
+por el decodificador de TrackPlayer y expuesta en React por `usePlaybackState`:
+
+  * Estados de la Máquina:
+    1. `State.None`: Reproductor apagado o reseteado. La UI esconde barras.
+    2. `State.Loading` / `State.Buffering`: Descargando búfer de lectura en 
+       memoria caché. La UI muestra indicadores de carga.
+    3. `State.Ready`: Archivo decodificado y listo para sonar.
+    4. `State.Playing`: Hilo de audio en ejecución. La UI cambia íconos a Pausa.
+    5. `State.Paused`: Hilo de audio pausado, mantiene el puntero temporal.
+    6. `State.Stopped`: Hilo de audio parado, limpia el búfer nativo.
+  * Comportamiento ante Errores de Lectura (Inconsistencias Físicas):
+    Si el usuario borra físicamente una canción pero la referencia sigue en localDB, 
+    el motor nativo dispara una transición de estado a un error. La UI captura 
+    esta excepción mediante bloques `try-catch` implementados en `useMusicPlayer.js` 
+    y salta automáticamente al siguiente track (`skipToNext`) para evitar que la 
+    experiencia auditiva se interrumpa bruscamente.
+
+------------------------------------------------------------------------
+B.5. ESTRATEGIA DE GESTIÓN Y PERSISTENCIA DE PLAYLISTS
+------------------------------------------------------------------------
+Dado que MMKV almacena los datos de forma síncrona como strings clave-valor, 
+la base de datos simula tablas relacionales de la siguiente forma:
+
+  * Estructura Relacional (Listas ➜ Canciones):
+    Las playlists no copian el objeto `Song` entero en su interior. En lugar de 
+    eso, la playlist solo guarda un array de IDs de canciones (`songIds: [songId1, songId2]`). 
+    Esto previene que si un metadato de canción cambia en la biblioteca general, 
+    quede desactualizado dentro de la playlist.
+  * Resolución al Vuelo:
+    En `PlaylistDetailScreen.js`, el método `loadPlaylist` resuelve esta 
+    asociación al vuelo al enfocar la pantalla:
+    ```javascript
+    const library = localDB.getSongsLibrary();
+    const plSongs = pl.songIds
+      .map(id => library.find(s => s.id === id))
+      .filter(Boolean); // Ignora referencias de canciones borradas físicamente
+    ```
+    El método `.filter(Boolean)` es crucial para sanitizar la colección ante 
+    inconsistencias en caliente en el almacenamiento móvil.
+
+------------------------------------------------------------------------
+B.6. ESTILOS Y GUÍA DE DISEÑO ESTÉTICO DE LA INTERFAZ
+------------------------------------------------------------------------
+Toda la interfaz del reproductor musical adopta una paleta premium en tonalidades 
+oscuras, grises y destellos índigos, optimizada para pantallas móviles OLED:
+
+  * Paleta de Colores de la Aplicación:
+    - Fondo de Pantalla Principal: `#0f172a` (Slate-900).
+    - Tarjetas, Modales y Contenedores: `#1e293b` (Slate-800).
+    - Bordes de UI y Líneas de Separación: `#334155` (Slate-700) o `#0f172a`.
+    - Textos Principales y Resaltados: `#f8fafc` (Slate-50).
+    - Textos Secundarios e Íconos Inactivos: `#94a3b8` (Slate-400) o `#64748b` (Slate-500).
+    - Destellos y Acentos de Marca: `#6366f1` (Indigo-500).
+  * Por qué no usar estilos sueltos y dinámicos:
+    Para mantener un rendimiento óptimo de renderizado a 60fps en Android de 
+    gama media y baja, se evitan inyecciones inline de objetos de estilos 
+    `style={{ ... }}` en JSX. En su lugar, se compilan mediante `StyleSheet.create` 
+    para enviar los estilos una sola vez a través del puente de render nativo 
+    en el inicio de la app.
+========================================================================
