@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { StorageAccessFramework, getInfoAsync } from 'expo-file-system/legacy';
+import SafUtilsModule from '../../modules/my-module';
 import { localDB } from '../database/localDB';
 
 export function useAudioScanner() {
@@ -105,15 +106,39 @@ export function useAudioScanner() {
                 if (fileUri.endsWith('.mp3') || fileUri.endsWith('.m4a') || fileUri.endsWith('.flac')) {
                   const fileName = extractNameFromUri(fileUri);
                   
-                  // Estimación de duración
                   let durationInSeconds = 0;
+                  // Iniciamos en 0. Si Android nos da la fecha real, la pisamos.
+                  let fileDateAdded = 0; 
+                  
                   try {
                     const fileInfo = await getInfoAsync(fileUri);
-                    if (fileInfo.exists && fileInfo.size) {
-                      durationInSeconds = Math.floor(fileInfo.size / 24000);
+                    if (fileInfo.exists) {
+                      if (fileInfo.size) {
+                        durationInSeconds = Math.floor(fileInfo.size / 24000);
+                      }
+                      
+                      // Verificamos si Android nos entregó la fecha real a través del SAF
+                      if (fileInfo.modificationTime) {
+                        fileDateAdded = Math.floor(fileInfo.modificationTime * 1000);
+                        console.log(`✔️ Fecha obtenida de Expo para ${fileName}:`, new Date(fileDateAdded).toLocaleString());
+                      } else {
+                        try {
+                          const mtime = await SafUtilsModule.getModificationTime(fileUri);
+                          if (mtime > 0) {
+                            fileDateAdded = mtime;
+                            console.log(`✔️ Fecha obtenida del Módulo Nativo para ${fileName}:`, new Date(fileDateAdded).toLocaleString());
+                          } else {
+                            fileDateAdded = Date.now();
+                            console.log(`⚠️ Fecha OCULTA para ${fileName}. Usando Date.now()`);
+                          }
+                        } catch (err) {
+                          fileDateAdded = Date.now();
+                          console.log(`⚠️ Módulo Nativo falló para ${fileName}. Usando Date.now()`, err);
+                        }
+                      }
                     }
                   } catch (infoErr) {
-                    console.log('No se pudo obtener el tamaño de', fileName, infoErr);
+                    console.log('No se pudo obtener info de', fileName, infoErr);
                   }
 
                   songsArray.push({
@@ -123,7 +148,7 @@ export function useAudioScanner() {
                     album: albumName,
                     url: fileUri,
                     coverUrl: finalCoverUri, // Asignación de la foto
-                    dateAdded: Date.now(),
+                    dateAdded: fileDateAdded,
                     duration: durationInSeconds,
                   });
                 }

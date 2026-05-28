@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   SONGS_LIBRARY: 'songsLibrary',
   PLAYLISTS: 'playlists',
   PLAY_COUNTS: 'playCounts',
+  SORT_PREFERENCES: 'sortPreferences',
 };
 
 // Métodos de utilidad para la base de datos
@@ -95,6 +96,21 @@ export const localDB = {
 
   savePlayMode: (mode) => storage.set('playMode', mode),
   getPlayMode: () => storage.getString('playMode') || 'off',
+
+  // Preferencias de ordenamiento por pantalla
+  saveSortPreferences: (screen, preferences) => {
+    const allPrefs = localDB.getAllSortPreferences();
+    allPrefs[screen] = preferences;
+    storage.set(STORAGE_KEYS.SORT_PREFERENCES, JSON.stringify(allPrefs));
+  },
+  getSortPreferences: (screen) => {
+    const allPrefs = localDB.getAllSortPreferences();
+    return allPrefs[screen] || null;
+  },
+  getAllSortPreferences: () => {
+    const data = storage.getString(STORAGE_KEYS.SORT_PREFERENCES);
+    return data ? JSON.parse(data) : {};
+  },
 
   clearAll: () => storage.clearAll(),
 };

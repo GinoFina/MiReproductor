@@ -2,10 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { ArrowLeft, ArrowDownAZ } from 'lucide-react-native';
+import { ArrowLeft, ArrowDownAZ, ArrowUpAZ } from 'lucide-react-native';
 import { localDB } from '../database/localDB';
 import { useMusicPlayer } from '../hooks/useMusicPlayer';
 import SongItem from '../components/SongItem';
+import SortMenu from '../components/SortMenu';
 import { useActiveTrack } from 'react-native-track-player';
 
 export default function ArtistDetailScreen() {
@@ -14,6 +15,8 @@ export default function ArtistDetailScreen() {
   const { artist } = route.params;
   const [songs, setSongs] = useState([]);
   const [sortBy, setSortBy] = useState('dateAdded');
+  const [sortOrder, setSortOrder] = useState('desc');
+  const [menuVisible, setMenuVisible] = useState(false);
   const { playSong } = useMusicPlayer();
   const activeTrack = useActiveTrack();
   const insets = useSafeAreaInsets();
@@ -21,16 +24,31 @@ export default function ArtistDetailScreen() {
   useEffect(() => {
     const allSongs = localDB.getSongsLibrary() || [];
     setSongs(allSongs.filter(s => (s.artist || 'Desconocido') === artist));
+    const prefs = localDB.getSortPreferences('ArtistDetailScreen');
+    if (prefs) {
+      setSortBy(prefs.sortBy || 'dateAdded');
+      setSortOrder(prefs.sortOrder || 'desc');
+    }
   }, [artist]);
 
-  const toggleSort = () => {
-    const order = ['dateAdded', 'nameAsc', 'artistAsc', 'playCount'];
-    const next = order[(order.indexOf(sortBy) + 1) % order.length];
-    setSortBy(next);
+  const handleSortChange = (newSortBy) => {
+    let newOrder = sortOrder;
+    if (newSortBy === 'dateAdded' || newSortBy === 'playCount') newOrder = 'desc';
+    else newOrder = 'asc';
+    
+    setSortBy(newSortBy);
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('ArtistDetailScreen', { sortBy: newSortBy, sortOrder: newOrder });
+  };
+
+  const toggleSortOrder = () => {
+    const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('ArtistDetailScreen', { sortBy, sortOrder: newOrder });
   };
 
   const getSortLabel = () => {
-    if (sortBy === 'nameAsc') return 'Nombre (A-Z)';
+    if (sortBy === 'nameAsc') return 'Nombre';
     if (sortBy === 'artistAsc') return 'Álbum';
     if (sortBy === 'playCount') return 'Más escuchadas';
     return 'Más recientes';
@@ -41,23 +59,35 @@ export default function ArtistDetailScreen() {
     const counts = sortBy === 'playCount' ? localDB.getPlayCounts() : {};
 
     result.sort((a, b) => {
+      let comparison = 0;
+      
       if (sortBy === 'nameAsc') {
-        return a.title.localeCompare(b.title);
+        comparison = a.title.localeCompare(b.title);
       } else if (sortBy === 'artistAsc') {
-        const artistCompare = a.artist.localeCompare(b.artist);
-        if (artistCompare !== 0) return artistCompare;
-        const albumCompare = (a.album || '').localeCompare(b.album || '');
-        if (albumCompare !== 0) return albumCompare;
-        return a.title.localeCompare(b.title);
+        comparison = a.artist.localeCompare(b.artist);
+        if (comparison === 0) comparison = (a.album || '').localeCompare(b.album || '');
+        if (comparison === 0) comparison = a.title.localeCompare(b.title);
       } else if (sortBy === 'playCount') {
-        return (counts[b.id] || 0) - (counts[a.id] || 0);
+        comparison = (counts[a.id] || 0) - (counts[b.id] || 0);
       } else {
-        return (b.dateAdded || 0) - (a.dateAdded || 0);
+        comparison = (a.dateAdded || 0) - (b.dateAdded || 0);
+        if (comparison === 0) {
+          comparison = a.title.localeCompare(b.title);
+        }
       }
+
+      return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     return result;
-  }, [songs, sortBy]);
+  }, [songs, sortBy, sortOrder]);
+
+  const sortOptions = [
+    { label: 'Más recientes', value: 'dateAdded' },
+    { label: 'Más escuchadas', value: 'playCount' },
+    { label: 'Nombre', value: 'nameAsc' },
+    { label: 'Álbum', value: 'artistAsc' },
+  ];
 
   return (
     <View style={styles.wrapper}>
@@ -70,11 +100,28 @@ export default function ArtistDetailScreen() {
             <Text style={styles.headerTitle} numberOfLines={1}>{artist}</Text>
             <Text style={styles.songCount}>{songs.length} canciones</Text>
           </View>
-          <TouchableOpacity style={styles.sortButton} onPress={toggleSort}>
+          <TouchableOpacity 
+            style={styles.sortButton} 
+            onPress={toggleSortOrder}
+            onLongPress={() => setMenuVisible(true)}
+          >
             <Text style={styles.sortText} numberOfLines={1}>{getSortLabel()}</Text>
-            <ArrowDownAZ size={20} color="#f8fafc" style={{ marginLeft: 4 }} />
+            {sortOrder === 'asc' ? (
+              <ArrowUpAZ size={20} color="#f8fafc" style={{ marginLeft: 4 }} />
+            ) : (
+              <ArrowDownAZ size={20} color="#f8fafc" style={{ marginLeft: 4 }} />
+            )}
           </TouchableOpacity>
         </View>
+
+        <SortMenu
+          visible={menuVisible}
+          onClose={() => setMenuVisible(false)}
+          options={sortOptions}
+          currentSortBy={sortBy}
+          onSelect={handleSortChange}
+          menuStyle={{ top: 100, left: undefined, right: 16 }}
+        />
 
         <FlatList
           data={sortedSongs}

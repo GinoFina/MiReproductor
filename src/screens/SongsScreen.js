@@ -6,19 +6,29 @@ import { localDB } from '../database/localDB';
 import { useAudioScanner } from '../hooks/useAudioScanner';
 import { useMusicPlayer } from '../hooks/useMusicPlayer';
 import SongItem from '../components/SongItem';
-import { Settings, Search, ArrowDownAZ } from 'lucide-react-native';
+import SortMenu from '../components/SortMenu';
+import { Settings, Search, ArrowDownAZ, ArrowUpAZ } from 'lucide-react-native';
 import { useActiveTrack } from 'react-native-track-player';
 
 export default function SongsScreen() {
   const navigation = useNavigation();
   const [songs, setSongs] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('dateAdded'); // 'nameAsc' | 'artistAsc' | 'dateAdded' | 'playCount'
+  const [sortBy, setSortBy] = useState('dateAdded');
+  const [sortOrder, setSortOrder] = useState('desc');
+  const [menuVisible, setMenuVisible] = useState(false);
   const { scanLibrary, isScanning, progress } = useAudioScanner();
   const { playSong } = useMusicPlayer();
   const activeTrack = useActiveTrack();
 
-  useEffect(() => { loadSongs(); }, []);
+  useEffect(() => {
+    loadSongs();
+    const prefs = localDB.getSortPreferences('SongsScreen');
+    if (prefs) {
+      setSortBy(prefs.sortBy || 'dateAdded');
+      setSortOrder(prefs.sortOrder || 'desc');
+    }
+  }, []);
 
   const loadSongs = () => {
     const lib = localDB.getSongsLibrary() || [];
@@ -31,10 +41,21 @@ export default function SongsScreen() {
     setSongs(newLib);
   };
 
-  const toggleSort = () => {
-    const order = ['dateAdded', 'nameAsc', 'artistAsc', 'playCount'];
-    const next = order[(order.indexOf(sortBy) + 1) % order.length];
-    setSortBy(next);
+  const handleSortChange = (newSortBy) => {
+    let newOrder = sortOrder;
+    // Valores por defecto al cambiar de criterio
+    if (newSortBy === 'dateAdded' || newSortBy === 'playCount') newOrder = 'desc';
+    else newOrder = 'asc';
+    
+    setSortBy(newSortBy);
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('SongsScreen', { sortBy: newSortBy, sortOrder: newOrder });
+  };
+
+  const toggleSortOrder = () => {
+    const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('SongsScreen', { sortBy, sortOrder: newOrder });
   };
 
   const filteredAndSortedSongs = useMemo(() => {
@@ -52,30 +73,54 @@ export default function SongsScreen() {
     const counts = sortBy === 'playCount' ? localDB.getPlayCounts() : {};
 
     result.sort((a, b) => {
+      let comparison = 0;
+      
       if (sortBy === 'nameAsc') {
-        return a.title.localeCompare(b.title);
+        comparison = a.title.localeCompare(b.title);
       } else if (sortBy === 'artistAsc') {
-        const artistCompare = a.artist.localeCompare(b.artist);
-        if (artistCompare !== 0) return artistCompare;
-        const albumCompare = (a.album || '').localeCompare(b.album || '');
-        if (albumCompare !== 0) return albumCompare;
-        return a.title.localeCompare(b.title);
+        comparison = a.artist.localeCompare(b.artist);
+        if (comparison === 0) comparison = (a.album || '').localeCompare(b.album || '');
+        if (comparison === 0) comparison = a.title.localeCompare(b.title);
       } else if (sortBy === 'playCount') {
-        return (counts[b.id] || 0) - (counts[a.id] || 0);
+        comparison = (counts[a.id] || 0) - (counts[b.id] || 0);
       } else {
-        return (b.dateAdded || 0) - (a.dateAdded || 0);
+        // Lógica original para 'dateAdded'
+        comparison = (a.dateAdded || 0) - (b.dateAdded || 0);
+        
+        // Fallback: Si tienen la misma fecha exacta de modificación
+        if (comparison === 0) {
+          comparison = a.artist.localeCompare(b.artist);
+          if (comparison === 0) comparison = (a.album || '').localeCompare(b.album || '');
+          if (comparison === 0) comparison = a.title.localeCompare(b.title);
+          
+          // CRÍTICO: Como el sortOrder para "más recientes" es 'desc', el return final 
+          // multiplicará el resultado por -1. Para que el empate se mantenga de la A a la Z,
+          // debemos anular esa inversión aplicando el negativo previamente aquí.
+          if (sortOrder === 'desc') {
+            comparison = -comparison;
+          }
+        }
       }
+
+      return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     return result;
-  }, [songs, searchQuery, sortBy]);
+  }, [songs, searchQuery, sortBy, sortOrder]);
 
   const getSortLabel = () => {
-    if (sortBy === 'nameAsc') return 'Nombre (A-Z)';
+    if (sortBy === 'nameAsc') return 'Nombre';
     if (sortBy === 'artistAsc') return 'Artista / Álbum';
     if (sortBy === 'playCount') return 'Más escuchadas';
     return 'Más recientes';
   };
+
+  const sortOptions = [
+    { label: 'Más recientes', value: 'dateAdded' },
+    { label: 'Más escuchadas', value: 'playCount' },
+    { label: 'Nombre', value: 'nameAsc' },
+    { label: 'Artista / Álbum', value: 'artistAsc' },
+  ];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -97,11 +142,27 @@ export default function SongsScreen() {
             onChangeText={setSearchQuery}
           />
         </View>
-        <TouchableOpacity style={styles.sortButton} onPress={toggleSort}>
-          <ArrowDownAZ size={24} color="#f8fafc" />
+        <TouchableOpacity 
+          style={styles.sortButton} 
+          onPress={toggleSortOrder}
+          onLongPress={() => setMenuVisible(true)}
+        >
+          {sortOrder === 'asc' ? (
+            <ArrowUpAZ size={24} color="#f8fafc" />
+          ) : (
+            <ArrowDownAZ size={24} color="#f8fafc" />
+          )}
           <Text style={styles.sortText}>{getSortLabel()}</Text>
         </TouchableOpacity>
       </View>
+
+      <SortMenu
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+        options={sortOptions}
+        currentSortBy={sortBy}
+        onSelect={handleSortChange}
+      />
 
       {isScanning ? (
         <View style={styles.centerContainer}>

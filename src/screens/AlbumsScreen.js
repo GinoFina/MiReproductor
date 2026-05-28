@@ -3,14 +3,17 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Image } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { localDB } from '../database/localDB';
-import { Settings, Search, Disc3, ArrowDownAZ } from 'lucide-react-native';
+import { Settings, Search, Disc3, ArrowDownAZ, ArrowUpAZ } from 'lucide-react-native';
+import SortMenu from '../components/SortMenu';
 import { useActiveTrack } from 'react-native-track-player';
 
 export default function AlbumsScreen() {
   const navigation = useNavigation();
   const [songs, setSongs] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('dateAdded'); // 'nameAsc' | 'artistAsc' | 'dateAdded' | 'playCount'
+  const [sortBy, setSortBy] = useState('dateAdded');
+  const [sortOrder, setSortOrder] = useState('desc');
+  const [menuVisible, setMenuVisible] = useState(false);
   const activeTrack = useActiveTrack();
 
   useEffect(() => {
@@ -22,16 +25,31 @@ export default function AlbumsScreen() {
 
   useEffect(() => {
     setSongs(localDB.getSongsLibrary() || []);
+    const prefs = localDB.getSortPreferences('AlbumsScreen');
+    if (prefs) {
+      setSortBy(prefs.sortBy || 'dateAdded');
+      setSortOrder(prefs.sortOrder || 'desc');
+    }
   }, []);
 
-  const toggleSort = () => {
-    const order = ['dateAdded', 'nameAsc', 'artistAsc', 'playCount'];
-    const next = order[(order.indexOf(sortBy) + 1) % order.length];
-    setSortBy(next);
+  const handleSortChange = (newSortBy) => {
+    let newOrder = sortOrder;
+    if (newSortBy === 'dateAdded' || newSortBy === 'playCount') newOrder = 'desc';
+    else newOrder = 'asc';
+    
+    setSortBy(newSortBy);
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('AlbumsScreen', { sortBy: newSortBy, sortOrder: newOrder });
+  };
+
+  const toggleSortOrder = () => {
+    const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+    setSortOrder(newOrder);
+    localDB.saveSortPreferences('AlbumsScreen', { sortBy, sortOrder: newOrder });
   };
 
   const getSortLabel = () => {
-    if (sortBy === 'nameAsc') return 'Nombre (A-Z)';
+    if (sortBy === 'nameAsc') return 'Nombre';
     if (sortBy === 'artistAsc') return 'Artista';
     if (sortBy === 'playCount') return 'Más escuchadas';
     return 'Más recientes';
@@ -74,21 +92,34 @@ export default function AlbumsScreen() {
     }
 
     result.sort((a, b) => {
+      let comparison = 0;
+      
       if (sortBy === 'nameAsc') {
-        return a.name.localeCompare(b.name);
+        comparison = a.name.localeCompare(b.name);
       } else if (sortBy === 'artistAsc') {
-        const artistCompare = a.artist.localeCompare(b.artist);
-        if (artistCompare !== 0) return artistCompare;
-        return a.name.localeCompare(b.name);
+        comparison = a.artist.localeCompare(b.artist);
+        if (comparison === 0) comparison = a.name.localeCompare(b.name);
       } else if (sortBy === 'playCount') {
-        return b.playCount - a.playCount;
+        comparison = a.playCount - b.playCount;
       } else {
-        return b.dateAdded - a.dateAdded;
+        comparison = a.dateAdded - b.dateAdded;
+        if (comparison === 0) {
+          comparison = a.name.localeCompare(b.name);
+        }
       }
+
+      return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     return result;
-  }, [songs, searchQuery, sortBy]);
+  }, [songs, searchQuery, sortBy, sortOrder]);
+
+  const sortOptions = [
+    { label: 'Más recientes', value: 'dateAdded' },
+    { label: 'Más escuchadas', value: 'playCount' },
+    { label: 'Nombre', value: 'nameAsc' },
+    { label: 'Artista', value: 'artistAsc' },
+  ];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -110,11 +141,27 @@ export default function AlbumsScreen() {
             onChangeText={setSearchQuery}
           />
         </View>
-        <TouchableOpacity style={styles.sortButton} onPress={toggleSort}>
-          <ArrowDownAZ size={24} color="#f8fafc" />
+        <TouchableOpacity 
+          style={styles.sortButton} 
+          onPress={toggleSortOrder}
+          onLongPress={() => setMenuVisible(true)}
+        >
+          {sortOrder === 'asc' ? (
+            <ArrowUpAZ size={24} color="#f8fafc" />
+          ) : (
+            <ArrowDownAZ size={24} color="#f8fafc" />
+          )}
           <Text style={styles.sortText}>{getSortLabel()}</Text>
         </TouchableOpacity>
       </View>
+
+      <SortMenu
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+        options={sortOptions}
+        currentSortBy={sortBy}
+        onSelect={handleSortChange}
+      />
 
       {albums.length === 0 ? (
         <View style={styles.centerContainer}>
